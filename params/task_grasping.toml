@@ -1,21 +1,29 @@
 # 赛项 II 多物体抓取参数。[gripper] 为默认值，[objects.Gxx] 只写需要覆盖的项。
 # 可覆盖：transport_control、transport_speed、settle_s、move_time_ms、
 #         open_time_s、open_position、close_time_s、close_position、grip_duty、home_position。
+# 第二次张开：second_open_time_s（电机秒数）→ second_open_position（位置原始值）。
+# 第二次闭合回退：second_close_time_s（电机秒数）→ second_close_position（最终位置原始值）。
+# 两步共用 transport_control / transport_speed（闭合反向）、settle_s、move_time_ms。
+# 各物体的四个新参数初值仅作标定起点；第二次闭合不追加夹紧或 home 动作。
 # 以下数值为按物体尺寸的初始估计，须实机标定。位置 0~1000 对应 0~240°。
 
 [gripper]
-ids = [1, 2]
+ids = [2, 3]
 home_position = [0, 0]        # 机械零位的 position 原始值，依次对应 ids；按实机读数填写
-mirror = true
-transport_control = "speed"
-transport_speed = 20
+mirror = false
+transport_control = "duty"
+transport_speed = -400
 settle_s = 0.3
 move_time_ms = 800
-open_time_s = 1.5
+open_time_s = 3
 open_position = 600
-close_time_s = 1.5
-close_position = 150
+close_time_s = 3
+close_position = 0
 grip_duty = 300
+second_open_time_s = 3
+second_open_position = 600
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [hold]
 status_interval_s = 1.0
@@ -28,32 +36,52 @@ open_position = 400
 close_time_s = 1.0
 close_position = 100
 grip_duty = 300
+second_open_time_s = 1.0
+second_open_position = 400
+second_close_time_s = 1.0
+second_close_position = [0, 0]
 
 [objects.G02]
 name = "中圆柱 φ50×100 PLA 100g"
 open_position = 650
 close_position = 250
 grip_duty = 350
+second_open_time_s = 3
+second_open_position = 650
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [objects.G03]
 name = "大圆柱 φ80×100 PLA 180g"
-open_time_s = 2.0
-open_position = 800
-close_time_s = 2.0
+open_time_s = 7
+open_position = 600
+close_time_s = 3
 close_position = 400
-grip_duty = 400
+grip_duty = 200
+second_open_time_s = 5
+second_open_position = 600
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [objects.G04]
 name = "乒乓球 φ40 2.7g（仅接触最低 5mm 以上部位）"
 open_position = 600
 close_position = 250
 grip_duty = 120
+second_open_time_s = 3
+second_open_position = 600
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [objects.G05]
 name = "立方体 50mm PLA 80g"
 open_position = 650
 close_position = 250
 grip_duty = 350
+second_open_time_s = 3
+second_open_position = 650
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [objects.G06]
 name = "带盖 PET 瓶 φ65×200 300g（只抓瓶身）"
@@ -62,6 +90,10 @@ open_position = 750
 close_time_s = 2.0
 close_position = 350
 grip_duty = 500
+second_open_time_s = 2.0
+second_open_position = 750
+second_close_time_s = 2.0
+second_close_position = [0, 0]
 
 [objects.G07]
 name = "空纸杯 杯口 75 杯底 52 高 85 6g（勿撑破）"
@@ -69,29 +101,53 @@ open_time_s = 2.0
 open_position = 750
 close_position = 350
 grip_duty = 100
+second_open_time_s = 2.0
+second_open_position = 750
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [objects.G08]
 name = "软袋 150g（热封边 10mm 禁抓）"
 open_position = 500
 close_position = 100
 grip_duty = 350
+second_open_time_s = 3
+second_open_position = 500
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [objects.G09]
 name = "聚氨酯海绵 60×60×30 5g（勿预压）"
 open_position = 700
 close_position = 350
 grip_duty = 100
+second_open_time_s = 3
+second_open_position = 700
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [objects.G10]
 name = "PVC 卡片 86×54×1 6g（竖直放入浅槽）"
 open_position = 350
 close_position = 50
 grip_duty = 200
+second_open_time_s = 3
+second_open_position = 350
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 # 现场公布物体：公布后在 10 分钟准备时间内填写，或用 --set 临时覆盖。
 [objects.G11]
 name = "现场刚性不规则日用品 20~300g"
+second_open_time_s = 3
+second_open_position = 600
+second_close_time_s = 3
+second_close_position = [0, 0]
 
 [objects.G12]
 name = "现场柔性/可变形日用品 5~200g"
 grip_duty = 150
+second_open_time_s = 3
+second_open_position = 600
+second_close_time_s = 3
+second_close_position = [0, 0]

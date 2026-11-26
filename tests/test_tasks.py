@@ -46,6 +46,28 @@ def quiet(bus):
 
 
 class GripperMotionTests(unittest.TestCase):
+    def test_second_moves_use_independent_times_targets_and_no_grip(self):
+        params = GripperParams(ids=(2, 3), mirror=False, transport_control="duty",
+                               transport_speed=-400, move_time_ms=900, grip_duty=500,
+                               second_open_time_s=0.25, second_open_position=[711, 722],
+                               second_close_time_s=0.45, second_close_position=[111, 122])
+        bus = RecordingBus()
+        with quiet(bus) as controller:
+            gripper = Gripper(controller, params, log=lambda _: None)
+            with patch.object(gripper, "sleep") as sleep:
+                gripper.second_open()
+                gripper.second_close()
+                self.assertEqual([c.args[0] for c in sleep.call_args_list], [0.25, 0.3, 0.45, 0.3])
+            self.assertFalse(controller.has_running_motors)
+            count = len(bus.packets)
+        self.assertEqual(len(bus.packets), count)
+        targets = [(p.servo_id, *struct.unpack("<HH", p.parameters))
+                   for p in bus.packets if p.command == Command.MOVE_TIME_WAIT_WRITE]
+        self.assertEqual(targets, [(2, 711, 900), (3, 722, 900), (2, 111, 900), (3, 122, 900)])
+        moving = [entry for entry in mode_writes(bus.packets) if entry[-1] != 0]
+        self.assertEqual(moving, [(2, 1, 0, -400), (3, 1, 0, -400),
+                                  (2, 1, 0, 400), (3, 1, 0, 400)])
+
     def test_enter_hold_uses_measured_positions_and_survives_exit(self):
         bus = RecordingBus()
         bus.dry_run = False
@@ -185,6 +207,22 @@ class GripperMotionTests(unittest.TestCase):
 
 
 class ParamTests(unittest.TestCase):
+    def test_second_move_fields_validation_and_all_objects(self):
+        keys = {"second_open_time_s", "second_open_position",
+                "second_close_time_s", "second_close_position"}
+        data = task_common.load_params(task_grasping.DEFAULT_PARAMS)
+        self.assertTrue(keys <= data["gripper"].keys())
+        self.assertEqual(len(data["objects"]), 12)
+        for code, table in data["objects"].items():
+            self.assertTrue(keys <= table.keys(), code)
+            params, _ = task_grasping.object_params(data, {"second_close_position": [123, 234]}, code)
+            self.assertEqual(params.second_close_position, (123, 234))
+        for values in ({"second_open_time_s": -1}, {"second_close_time_s": 61},
+                       {"second_open_position": 1001}, {"second_close_position": [1]},
+                       {"second_close_position": [True, 2]}):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                GripperParams(**values)
+
     def test_release_open_params_are_independent_and_backward_compatible(self):
         data = {"gripper": {"ids": [3, 2], "transport_control": "duty",
                             "transport_speed": 210, "open_time_s": 1, "open_position": 123}}
@@ -340,10 +378,34 @@ class CliTests(unittest.TestCase):
                                     ["--dry-run", "run", "--object", "G09", "--set", "grip_duty=80"])
         self.assertEqual(code, 0)
         self.assertIn("海绵", out)
-        self.assertIn("{1: -80, 2: 80}", out)
+        params, _ = task_grasping.object_params(task_common.load_params(task_grasping.DEFAULT_PARAMS),
+                                               {"grip_duty": 80}, "G09")
+        self.assertIn(str(params.grip_duties()), out)
         code, _, err = self.run_cli(task_grasping.main, ["--dry-run", "run", "--object", "G99"])
         self.assertEqual(code, 1)
         self.assertIn("没有物体 G99", err)
+
+    def test_grasping_second_moves_cli_and_final_target(self):
+        code, out, err = self.run_cli(task_grasping.main,
+            ["--dry-run", "run", "--object", "G03", "--set", "second_open_time_s=0.25",
+             "--set", "second_open_position=[711,722]", "--set", "second_close_time_s=0.45",
+             "--set", "second_close_position=[111,122]"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("转动 0.25 秒", out)
+        self.assertIn("转动 0.45 秒", out)
+        packets = [decode_packet(bytes.fromhex(line[3:])) for line in out.splitlines()
+                   if line.startswith("TX ")]
+        presets = [(p.servo_id, struct.unpack("<HH", p.parameters)[0]) for p in packets
+                   if p.command == Command.MOVE_TIME_WAIT_WRITE]
+        self.assertEqual(presets[-4:], [(2, 711), (3, 722), (2, 111), (3, 122)])
+        self.assertEqual(len(presets), 10)  # 初次回零、开、闭、第二次开、闭，无额外回零
+        for action in ("open2", "close2", "park"):
+            code, _, err = self.run_cli(task_grasping.main, ["--dry-run", action, "--object", "G03"])
+            self.assertEqual(code, 0, err)
+        code, out, err = self.run_cli(task_grasping.main,
+            ["--dry-run", "run", "--object", "G03", "--set", "second_close_time_s=-1"])
+        self.assertEqual(code, 1)
+        self.assertNotIn("TX ", out)
 
     def test_manipulation_actions(self):
         code, out, _ = self.run_cli(task_manipulation.main, ["--dry-run", "clip"])

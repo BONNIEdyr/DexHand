@@ -37,6 +37,10 @@ class GripperParams:
     close_position: tuple[int, int] = (150, 150)
     grip_duty: int = 300                # 闭合后沿闭合方向输出的占空比；0 表示不夹紧
     home_position: tuple[int, int] = (0, 0)  # 机械零位对应的舵机原始位置，按 ids 顺序
+    second_open_time_s: float | None = None
+    second_open_position: tuple[int, int] | None = None
+    second_close_time_s: float | None = None
+    second_close_position: tuple[int, int] | None = None
 
     def __post_init__(self):
         ids = self.ids
@@ -56,6 +60,13 @@ class GripperParams:
         object.__setattr__(self, "open_position", _pair(self.open_position, "open_position"))
         object.__setattr__(self, "close_position", _pair(self.close_position, "close_position"))
         object.__setattr__(self, "home_position", _pair(self.home_position, "home_position"))
+        # None 保留继承含义，兼容旧文件和物体专用的首次动作覆盖。
+        for name in ("second_open_time_s", "second_close_time_s"):
+            if getattr(self, name) is not None:
+                number(getattr(self, name), name, 0, 60)
+        for name in ("second_open_position", "second_close_position"):
+            if getattr(self, name) is not None:
+                object.__setattr__(self, name, _pair(getattr(self, name), name))
         integer(self.grip_duty, "grip_duty", 0, 1000)
 
     @classmethod
@@ -131,6 +142,24 @@ class Gripper:
         positions = self.controller.hold_position(self.params.ids)
         if positions is not None:
             self.log(f"位置保持：{positions}；保持上力，程序退出后仍保持。")
+
+    def second_open(self):
+        """释放物体的第二次张开：独立电机时长，再到独立位置目标。"""
+        p = self.params
+        seconds = p.open_time_s if p.second_open_time_s is None else p.second_open_time_s
+        position = p.open_position if p.second_open_position is None else p.second_open_position
+        self.transport(+1, seconds, "第二次张开")
+        self.log(f"第二次张开：位置模式到 {p.targets(position)}")
+        self.controller.move(p.targets(position), time_ms=p.move_time_ms)
+
+    def second_close(self):
+        """取出物体后的第二次闭合回退；定位后保持位置，不追加夹紧或回零。"""
+        p = self.params
+        seconds = p.close_time_s if p.second_close_time_s is None else p.second_close_time_s
+        position = p.home_position if p.second_close_position is None else p.second_close_position
+        self.transport(-1, seconds, "第二次闭合回退")
+        self.log(f"第二次闭合回退：位置模式到 {p.targets(position)}")
+        self.controller.move(p.targets(position), time_ms=p.move_time_ms)
 
     def release(self):
         """撤去夹紧力并卸力。蜗杆自锁，夹爪不会自行张开，释放物体需随后 open()。"""
