@@ -229,7 +229,11 @@ py main.py --dry-run stop
 
 ### 参数说明
 
-多物体抓取的两次张开和闭合分别调参：首次 `open` / `close` 使用原参数。`run` 保持结束回车后卸力，执行第二次张开（电机运行 `second_open_time_s` 秒 → 位置模式到 `second_open_position`）；确认物体取出并回车后，执行第二次闭合回退（电机反向运行 `second_close_time_s` 秒 → 位置模式到 `second_close_position`）。最后不追加夹紧，不再调用 `home()` 覆盖目标。
+拧旋钮的 `[knob].release_wrist_position` 是第二次张开放开旋钮后，3 号舵机的独立绝对目标位置（0～1000）。例如 `[wrist].home_position = 400`、`[knob].release_wrist_position = 581`：拧旋钮前及转回起始位置使用 400，`open2` 放开后转到 581，随后确认并执行夹爪 `close2` 回零。单独执行 `open2` 也会先张开再转到该位置；省略新参数时沿用腕部 `home_position`。转腕动作时间仍使用 `[wrist].move_time_ms`。
+
+拧旋钮使用 `params/task_manipulation.toml` 的 `[knob.gripper]` 分别设置首次张开和结束后的第二次开合。3 号舵机转回 `[wrist].home_position` 后，回车确认放开旋钮，程序卸力并执行第二次张开（`second_open_time_s` → `second_open_position`）；确认夹爪已脱离旋钮，再回车执行第二次闭合回零（`second_close_time_s` → `second_close_position`）。最终位置由第二次闭合目标决定，不追加夹紧或 `home`。时间单位为秒，位置为绝对原始值，可填整数或按夹爪 `ids` 顺序填两个值。初值沿用已有开合设置，须实机标定；省略这些字段时，第二次张开沿用首次张开时间和位置，第二次闭合沿用首次闭合时间及夹爪 `home_position`。可用 `py task_manipulation.py --dry-run open2`、`py task_manipulation.py --dry-run close2` 单独预览，或加 `--set second_open_time_s=0.3` 等临时覆盖。捏夹子的流程仍使用自己的 `[clip.gripper]` 参数。
+
+多物体抓取的两次张开和闭合分别调参：首次 `open` / `close` 使用所选 `[objects.Gxx]` 中的 `open_time_s` / `close_time_s`（电机运行秒数），G01～G12 均显式配置，可逐个物体独立调整。补齐的时间沿用原先生效的默认值，已有标定值保留；未指定 `--object` 时使用 `[gripper]`，旧参数文件中缺失的项仍继承 `[gripper]`。`run` 保持结束回车后卸力，执行第二次张开（电机运行 `second_open_time_s` 秒 → 位置模式到 `second_open_position`）；确认物体取出并回车后，执行第二次闭合回退（电机反向运行 `second_close_time_s` 秒 → 位置模式到 `second_close_position`）。最后不追加夹紧，不再调用 `home()` 覆盖目标。
 
 `params/task_grasping.toml` 的 `[gripper]` 和 G01～G12 均列出这四个新参数；物体值覆盖默认值，命令行 `--set` 优先。两步共用 `transport_control`、`transport_speed`、`settle_s`、`move_time_ms`。位置是绝对原始值，可填整数或按 `ids` 顺序填 `[a, b]`。用 `task_grasping.py --dry-run open2 --object G03`、`task_grasping.py --dry-run close2 --object G03` 单独预览，可加 `--set second_close_time_s=0.3` 临时调整；grasping 的 `park` 也使用第二次闭合回退参数。旧文件省略新字段时，第二次张开沿用首次张开时间和位置，第二次闭合沿用首次闭合时间并到 `home_position`。新文件中的初值须分别标定，不保证多圈机构自动找回机械原点。`move_time_ms=0` 时程序不等待实际到位。
 

@@ -1,7 +1,8 @@
 """赛项 III 日常手部动作：夹爪张开到指定角度后，由 3 号舵机完成捏夹子 / 拧旋钮。
 
     py task_manipulation.py clip     捏夹子：张开 → 3 号往返 cycles 次（每次保持 hold_s）→ 回零
-    py task_manipulation.py knob     拧旋钮：张开 → 3 号转到 turn_position 保持 → 转回 → 回零
+    py task_manipulation.py knob     拧旋钮：张开 → 闭合 → 3 号转动并转回 → 第二次张开放开 → 3 号转到释放后位置 → 第二次闭合回零
+    py task_manipulation.py open2|close2   单独标定第二次张开并转腕 / 第二次闭合
     py task_manipulation.py wrist --position 375   单独转动 3 号舵机，用于标定
     py task_manipulation.py home|open|park
 """
@@ -15,7 +16,7 @@ from dexhand.task_common import confirm, gripper_params
 from dexhand.settings import integer, number
 
 DEFAULT_PARAMS = Path(__file__).resolve().parent / "params" / "task_manipulation.toml"
-ACTIONS = ("home", "open", "park", "wrist", "clip", "knob")
+ACTIONS = ("home", "open", "open2", "close2", "park", "wrist", "clip", "knob")
 
 
 def make_parser():
@@ -29,6 +30,7 @@ class Wrist:
     def __init__(self, controller, table, log):
         self.controller = controller
         self.id = integer(table.get("id", 3), "wrist.id", 0, 253)
+        self.home_position = integer(table.get("home_position", 0), "wrist.home_position", 0, 1000)
         self.move_time_ms = integer(table.get("move_time_ms", 800), "wrist.move_time_ms", 0, 30000)
         self.log = log
 
@@ -54,11 +56,21 @@ def body(args):
             gripper = Gripper(controller, gripper_params(data, overrides), log)
             if action == "home":
                 gripper.home()
-                wrist.move(0, "回零")
+                wrist.move(wrist.home_position, "回零")
             elif action == "open":
                 gripper.open()
             else:
                 gripper.park()
+        elif action in ("open2", "close2"):
+            table, params = action_table(data, "knob", overrides)
+            gripper = Gripper(controller, params, log)
+            if action == "open2":
+                release_position = integer(table.get("release_wrist_position", wrist.home_position),
+                                           "knob.release_wrist_position", 0, 1000)
+                gripper.second_open()
+                wrist.move(release_position, "放开旋钮后转腕")
+            else:
+                gripper.second_close()
         elif action == "wrist":
             if args.position is None:
                 raise ValueError("wrist 动作需要 --position")
@@ -71,14 +83,14 @@ def body(args):
             rest_s = number(table.get("rest_s", 1.0), "clip.rest_s", 0, 30)
             cycles = integer(table.get("cycles", 2), "clip.cycles", 1, 10)
             gripper.home()
-            wrist.move(0, "回零")
+            wrist.move(wrist.home_position, "回零")
             gripper.open()
             confirm(controller, "夹子已固定在工作范围内，确认开始捏合")
             for index in range(1, cycles + 1):
                 wrist.move(pinch, f"第 {index} 次捏合")
                 log(f"夹口张开保持 {hold_s:g} 秒")
                 gripper.sleep(hold_s)
-                wrist.move(0, f"第 {index} 次松开")
+                wrist.move(wrist.home_position, f"第 {index} 次松开")
                 if index < cycles:
                     gripper.sleep(rest_s)
             confirm(controller, "动作完成，夹爪将回到零位")
@@ -87,17 +99,24 @@ def body(args):
             table, params = action_table(data, "knob", overrides)
             gripper = Gripper(controller, params, log)
             turn = integer(table.get("turn_position", 375), "knob.turn_position", 0, 1000)
+            release_position = integer(table.get("release_wrist_position", wrist.home_position),
+                                       "knob.release_wrist_position", 0, 1000)
             hold_s = number(table.get("hold_s", 1.0), "knob.hold_s", 0, 30)
             gripper.home()
-            wrist.move(0, "回零")
+            wrist.move(wrist.home_position, "回零")
             gripper.open()
-            confirm(controller, "旋钮已固定在工作范围内，确认开始转动")
+            confirm(controller, "旋钮已放入夹爪范围，确认闭合并开始转动")
+            gripper.close()
             wrist.move(turn, f"转到目标（{turn * 0.24:.0f}°）")
             log(f"保持 {hold_s:g} 秒")
             gripper.sleep(hold_s)
-            wrist.move(0, "转回起始位置")
-            confirm(controller, "动作完成，夹爪将回到零位")
-            gripper.park()
+            wrist.move(wrist.home_position, "转回起始位置")
+            confirm(controller, "拧旋钮完成，确认夹爪可以第二次张开放开旋钮")
+            gripper.release()
+            gripper.second_open()
+            wrist.move(release_position, "放开旋钮后转腕")
+            confirm(controller, "确认夹爪已脱离旋钮，将第二次闭合回零")
+            gripper.second_close()
         if controller.bus.dry_run:
             print("以上为离线预览报文，未打开串口。", flush=True)
         return 0

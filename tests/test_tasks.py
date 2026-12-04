@@ -407,13 +407,75 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertNotIn("TX ", out)
 
+    def test_knob_second_moves_and_calibration_actions(self):
+        overrides = ["--set", "second_open_time_s=0.25",
+                     "--set", "close_time_s=0.35",
+                     "--set", "close_position=[211,222]",
+                     "--set", "second_open_position=[711,722]",
+                     "--set", "second_close_time_s=0.45",
+                     "--set", "second_close_position=[111,122]"]
+        code, out, err = self.run_cli(task_manipulation.main, ["--dry-run", "knob", *overrides])
+        self.assertEqual(code, 0, err)
+        self.assertIn("第二次张开：电机 duty 模式转动 0.25 秒", out)
+        self.assertIn("第二次闭合回退：电机 duty 模式转动 0.45 秒", out)
+        self.assertIn("闭合：电机 duty 模式转动 0.35 秒", out)
+        self.assertLess(out.index("闭合：位置模式到"), out.index("转到目标（"))
+        self.assertLess(out.index("转回起始位置："), out.index("释放："))
+        self.assertLess(out.index("释放："), out.index("第二次张开："))
+        self.assertLess(out.index("第二次张开：位置模式到"), out.index("放开旋钮后转腕："))
+        self.assertLess(out.index("放开旋钮后转腕："), out.index("第二次闭合回退："))
+        packets = [decode_packet(bytes.fromhex(line[3:])) for line in out.splitlines()
+                   if line.startswith("TX ")]
+        targets = [(p.servo_id, struct.unpack("<HH", p.parameters)[0]) for p in packets
+                   if p.command == Command.MOVE_TIME_WAIT_WRITE]
+        data = task_common.load_params(task_manipulation.DEFAULT_PARAMS)
+        ids = data["gripper"]["ids"]
+        wrist_id = data["wrist"]["id"]
+        release_position = data["knob"]["release_wrist_position"]
+        self.assertEqual(targets[-5:], [(ids[0], 711), (ids[1], 722),
+                                       (wrist_id, release_position), (ids[0], 111), (ids[1], 122)])
+        self.assertEqual([position for servo_id, position in targets if servo_id == wrist_id],
+                         [data["wrist"]["home_position"], data["knob"]["turn_position"],
+                          data["wrist"]["home_position"], release_position])
+        self.assertEqual(targets[5:7], [(ids[0], 211), (ids[1], 222)])
+        self.assertEqual(len(targets), 14)  # 夹爪回零/首次开闭/二次开闭各两条，腕部四条
+        self.assertNotIn("夹紧：", out)
+        for action, expected in (("open2", [(ids[0], 711), (ids[1], 722), (wrist_id, release_position)]),
+                                 ("close2", [(ids[0], 111), (ids[1], 122)])):
+            code, out, err = self.run_cli(task_manipulation.main, ["--dry-run", action, *overrides])
+            self.assertEqual(code, 0, err)
+            packets = [decode_packet(bytes.fromhex(line[3:])) for line in out.splitlines()
+                       if line.startswith("TX ")]
+            targets = [(p.servo_id, struct.unpack("<HH", p.parameters)[0]) for p in packets
+                       if p.command == Command.MOVE_TIME_WAIT_WRITE]
+            self.assertEqual(targets, expected)
+
+    def test_knob_release_wrist_position_fallback_and_validation(self):
+        data = task_common.load_params(task_manipulation.DEFAULT_PARAMS)
+        data["wrist"]["home_position"] = 400
+        data["knob"].pop("release_wrist_position")
+        with patch("dexhand.task_common.load_params", return_value=data):
+            code, out, err = self.run_cli(task_manipulation.main, ["--dry-run", "open2"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("放开旋钮后转腕：3 号舵机位置模式到 400", out)
+        for value in (-1, 1001, True, 1.5):
+            data["knob"]["release_wrist_position"] = value
+            for action in ("open2", "knob"):
+                with self.subTest(value=value, action=action), \
+                        patch("dexhand.task_common.load_params", return_value=data):
+                    code, out, err = self.run_cli(task_manipulation.main, ["--dry-run", action])
+                self.assertEqual(code, 1)
+                self.assertIn("knob.release_wrist_position", err)
+                self.assertNotIn("TX ", out)
+
     def test_manipulation_actions(self):
         code, out, _ = self.run_cli(task_manipulation.main, ["--dry-run", "clip"])
         self.assertEqual(code, 0)
         self.assertEqual(out.count("次捏合"), 2)
         code, out, _ = self.run_cli(task_manipulation.main, ["--dry-run", "knob"])
         self.assertEqual(code, 0)
-        self.assertIn("90°", out)
+        data = task_common.load_params(task_manipulation.DEFAULT_PARAMS)
+        self.assertIn(f"转到目标（{data['knob']['turn_position'] * 0.24:.0f}°）", out)
         code, _, err = self.run_cli(task_manipulation.main, ["--dry-run", "wrist"])
         self.assertEqual(code, 1)
         self.assertIn("--position", err)

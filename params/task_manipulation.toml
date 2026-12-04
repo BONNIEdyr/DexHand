@@ -1,13 +1,13 @@
 # 赛项 III 日常手部动作参数。
 # 夹爪先按 [gripper]（可被 [clip.gripper] / [knob.gripper] 覆盖）张开，
-# 再由 [wrist] 指定的 3 号舵机从 0 转到目标位置并转回。位置 0~1000 对应 0~240°。
+# 再由 [wrist] 指定的 3 号舵机从 home_position 转到目标位置并转回。位置 0~1000 对应 0~240°。
 
 [gripper]
 ids = [1, 2]
-home_position = [0, 0]        # 夹爪机械零位的 position 原始值；不改变腕部舵机零位
-mirror = true
-transport_control = "speed"
-transport_speed = 20
+home_position = [725, 725]        # 夹爪机械零位的 position 原始值；不改变腕部舵机零位
+mirror = false
+transport_control = "duty"
+transport_speed = -400
 settle_s = 0.3
 move_time_ms = 800
 open_time_s = 1.5
@@ -18,6 +18,7 @@ grip_duty = 0                 # 本赛项默认不夹紧；需要抓住旋钮时
 
 [wrist]
 id = 3
+home_position = 300          # Return/start position for all wrist actions (0~1000)
 move_time_ms = 800
 
 # M1 捏开夹子：夹口张开 ≥10 mm，保持 2 秒后松开；连续 2 个循环得 10 分
@@ -27,11 +28,23 @@ hold_s = 2.5                  # 捏合后保持时间，规则要求 2 秒，留
 rest_s = 1.0                  # 两次循环之间的间隔
 cycles = 2
 [clip.gripper]
+open_time_s = 1.5            # 捏夹子：夹爪张开电机运行时间（秒）
 open_position = 500           # 捏夹子前夹爪张开量
+close_time_s = 1.5           # 捏夹子：结束时夹爪闭合回零的电机运行时间（秒）
 
 # M2 拧动旋钮：φ50 低阻力旋钮，转约 90° 再转回
 [knob]
-turn_position = 375           # 90° ÷ 0.24°/格 ≈ 375
+turn_position = 900           # 拧旋钮的绝对目标位置，非角度差值
+release_wrist_position = 581   # open2 放开旋钮后，3 号舵机转到此绝对位置，再执行 close2
 hold_s = 1.0
 [knob.gripper]
+open_time_s = 8            # 拧旋钮：夹爪张开电机运行时间（秒）
 open_position = 450
+close_time_s = 2           # 首次闭合电机运行时间；未配置 second_close_time_s 时也作为回退默认值
+close_position = 790         # 拧旋钮前首次闭合的绝对位置；可按 ids 顺序填 [左, 右]
+# 拧旋钮结束后的独立释放张开和闭合回零；初值沿用原有开合设置，须分别实机标定。
+# 电机阶段共用 transport_control / transport_speed（闭合反向）。位置为绝对原始值。
+second_open_time_s = 5
+second_open_position = 450
+second_close_time_s = 11
+second_close_position = [725, 725]  # 夹爪回零目标，按 gripper.ids 顺序；与 wrist.home_position 分开
