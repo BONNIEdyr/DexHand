@@ -92,7 +92,7 @@ def body(args):
             else:
                 if params.grip_duty == 0:
                     raise ValueError("M2 持续夹紧需要在 [knob.gripper] 设置 grip_duty > 0")
-                close_until_enter(gripper)
+                close_until_enter(gripper, use_grip_duty=True)
         elif action in ("open2", "close2"):
             table, params = action_table(data, "knob", overrides)
             gripper = Gripper(controller, params, log)
@@ -140,7 +140,7 @@ def body(args):
             wrist.move(wrist.home_position, "回零")
             open_until_enter(gripper)
             confirm(controller, "旋钮已放入夹爪范围，回车开始持续夹紧")
-            close_until_enter(gripper)
+            close_until_enter(gripper, use_grip_duty=True)
             wrist.move(turn, f"转到目标（{turn * 0.24:.0f}°）")
             log(f"保持 {hold_s:g} 秒")
             gripper.sleep(hold_s)

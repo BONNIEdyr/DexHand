@@ -4,14 +4,14 @@
 ids = [2, 1]
 mirror = false
 transport_control = "duty"
-transport_speed = -400        # 张开方向；闭合自动反向。duty 范围 -1000~1000
+transport_speed = -550        # 张开方向；闭合自动反向。duty 范围 -1000~1000
 settle_s = 0.3
 move_time_ms = 800            # 每次位置模式动作时间（毫秒）
 
 home_position = [725, 725]    # 初始位置：程序启动和最后回程共用
 open_time_s = 10             # 初始位置 → A：张开电机运行秒数
 open_position = [600, 600]   # A 位置；手动张开停止后也使用此值校准
-grip_duty = 300              # 持续夹紧占空比大小（1~1000），回车后切为实际位置保持
+# 所有电机开合统一使用 transport_control / transport_speed；持续夹紧不使用 grip_duty。
 
 close_time_s = 3             # A → B：闭合电机运行秒数，不用于回车控制的持续夹紧
 close_position = [100, 100]  # B 位置；到 B 后直接开始第二段回程，不追加夹紧

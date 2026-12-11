@@ -236,6 +236,10 @@ class ServoController:
     def __enter__(self):
         return self
 
+    def wait(self, seconds: float):
+        """等待动作完成；桌面控制器可覆盖此方法以响应急停。"""
+        time.sleep(seconds)
+
     def __exit__(self, exc_type, exc_value, traceback):
         try:
             if self._active_motors:
@@ -337,7 +341,7 @@ class ServoController:
                 for servo_id in selected:
                     self.bus.write(servo_id, Command.MOVE_START)
             if wait and not self.bus.dry_run:
-                time.sleep(max(item[2] for item in prepared) / 1000)
+                self.wait(max(item[2] for item in prepared) / 1000)
         except BaseException:
             self._cleanup_after_error(selected)
             raise
@@ -374,7 +378,7 @@ class ServoController:
                 # 不调用 stop()/move()，避免卸力、转动或对负值做猜测性换算。
                 for servo_id in selected:
                     self._active_motors.pop(servo_id, None)
-                print(f"蜗杆自锁保持：读数 {invalid} 超出软件限位；两只夹爪电机已归零输出，"
+                print(f"蜗杆自锁保持：读数 {invalid} 超出软件限位；所选电机已归零输出，"
                       "保持原上力状态，不发送位置目标、不卸力。保持依靠机械自锁，非位置闭环。", flush=True)
                 return None
             for servo_id, position in positions.items():

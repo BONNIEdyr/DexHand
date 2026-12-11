@@ -82,6 +82,8 @@ def confirm(controller: ServoController, prompt: str):
     if controller.bus.dry_run:
         print(f"[预览] {prompt}", flush=True)
         return
+    if hasattr(controller, "operator_confirm"):
+        return controller.operator_confirm(prompt)
     input(f"{prompt}（回车继续，Ctrl+C 急停）")
 
 
@@ -99,6 +101,8 @@ def hold_until_enter(controller: ServoController, prompt: str, ids, interval_s: 
                      target_s: float | None = None) -> float:
     """保持当前状态并周期性打印状态，直到操作员回车；返回保持秒数。"""
     number(interval_s, "status_interval_s", 0.2, 60)
+    if not controller.bus.dry_run and hasattr(controller, "operator_hold"):
+        return controller.operator_hold(prompt, ids, interval_s, target_s)
     if controller.bus.dry_run:
         print(f"[预览] {prompt}", flush=True)
         return 0.0

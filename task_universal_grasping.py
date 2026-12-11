@@ -38,16 +38,16 @@ def motion_params(data, overrides):
             raise ValueError(f"{name} 只允许配置 close_time_s")
     final_params = params.with_overrides(table, "return_home").with_overrides(
         return_overrides, "--set return_home")
-    if params.grip_duty == 0:
-        raise ValueError("通用抓取的 grip_duty 必须大于 0，用于回车前的持续夹紧")
     return params, final_params
 
 
-def close_until_enter(gripper):
+def close_until_enter(gripper, *, use_grip_duty=False):
     """回车停止输出；有效读数用位置保持，超限读数用蜗杆自锁保持。"""
     controller, p = gripper.controller, gripper.params
-    print(f"持续夹紧：duty 模式 {p.grip_duties()}", flush=True)
-    controller.run_motor(p.grip_duties(), control="duty")
+    control = "duty" if use_grip_duty else p.transport_control
+    speeds = p.grip_duties() if use_grip_duty else p.speeds(-1)
+    print(f"持续夹紧：{control} 模式 {speeds}", flush=True)
+    controller.run_motor(speeds, control=control)
     try:
         confirm(controller, "夹紧中，回车停止夹紧并保持当前实际位置")
     except BaseException:

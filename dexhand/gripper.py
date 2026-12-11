@@ -108,7 +108,7 @@ class Gripper:
 
     def sleep(self, seconds: float):
         if seconds > 0 and not self.controller.bus.dry_run:
-            time.sleep(seconds)
+            self.controller.wait(seconds)
 
     def transport(self, direction: int, seconds: float, label: str):
         """电机模式按时间转动，然后同时停转并等待机构静止。"""

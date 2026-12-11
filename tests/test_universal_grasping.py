@@ -63,7 +63,7 @@ class UniversalGraspingTests(unittest.TestCase):
                    for p in bus.packets if p.command == Command.MOVE_TIME_WAIT_WRITE]
         self.assertEqual(targets, list(readings.items()))
         moving = [entry for entry in mode_writes(bus.packets) if entry[-1]]
-        self.assertEqual([entry[-1] for entry in moving], list(params.grip_duties().values()))
+        self.assertEqual([entry[-1] for entry in moving], list(params.speeds(-1).values()))
 
     def test_out_of_range_close_self_locks_without_unloading(self):
         params, _ = task.motion_params(task_common.load_params(task.DEFAULT_PARAMS), {})
@@ -138,8 +138,7 @@ class UniversalGraspingTests(unittest.TestCase):
         data = task_common.load_params(task.DEFAULT_PARAMS)
         base, final = task.motion_params(data, {"close_time_s": 0.2, "return_home.close_time_s": 0.4})
         self.assertEqual((base.close_time_s, final.close_time_s), (0.2, 0.4))
-        with self.assertRaises(ValueError):
-            task.motion_params(data, {"grip_duty": 0})
+        task.motion_params(data, {"grip_duty": 0})  # universal 不再依赖夹紧占空比
         with self.assertRaises(ValueError):
             task.motion_params(data, {"return_home.home_position": 0})
 
