@@ -248,6 +248,28 @@ py main.py --dry-run stop
 3. 电机阶段结束后立刻 `main.py status --ids 1 2`，确认位置读数在 0~1000 内。若落在舵机电位器盲区，位置阶段的 `move` 不可靠，需调整时长让停点落在有效范围内。
 4. 逐步加大时间和占空比，记录各物体的参数。
 
+### 通用物体抓取
+
+新增 `task_universal_grasping.py`，使用独立的 `params/task_universal_grasping.toml`。硬件串口和 ID 软件限位仍读取 `params/config.toml`。
+
+```powershell
+py task_universal_grasping.py --dry-run run  # 离线预览，不打开串口
+py task_universal_grasping.py run
+```
+
+运行前夹爪应在初始位附近。程序先用位置模式到初始位，再按时间张开并定位到 A。放入物体并回车后，持续以 `grip_duty` 夹紧；再次回车立即停止夹紧，读取两只舵机的实际位置并切为位置保持，等待下一次回车。回车后持续张开，到达 A 附近时回车停止，再按 A 的位置值校准。取出物体并回车后，程序自动执行 A→B、B→初始位两段回程，每段都是电机计时后再位置定位。回程不追加持续夹紧。
+
+| 行程 | 电机运行时间（秒） | 位置模式目标（绝对原始值） |
+| --- | --- | --- |
+| 启动到初始位 | 无电机计时，直接位置模式 | `[gripper].home_position` |
+| 初始位→A | `[gripper].open_time_s` | `[gripper].open_position` |
+| A→B | `[gripper].close_time_s` | `[gripper].close_position` |
+| B→初始位 | `[return_home].close_time_s` | `[gripper].home_position`，与启动共用 |
+
+持续夹紧/张开的时长由回车控制；夹紧使用 `[gripper].grip_duty`，张开使用 `transport_control` / `transport_speed`。回车夹紧停止后的保持目标来自实际读数，不使用 B 的预设值；读取失败会停止卸力并退出。A 位置校准只是移动到已标定的位置值，不修改舵机内部零点。初始位、A、B 可填单个整数或按 `ids` 顺序填两个整数，时间和位置初值须实机标定。
+
+可用 `home`、`open`、`close`、`open2`、`park` 单独执行回初始位、定时张开到 A、手动夹紧并保持、手动张开校准 A、两段回程。`close` 退出后仍保持实际位置。`--set close_time_s=2` 临时调整 A→B；`--set return_home.close_time_s=4` 临时调整 B→初始位。Ctrl+C 停止并卸力。程序要求 Python 3.11+。
+
 ## 6. 测试
 
 ```powershell
