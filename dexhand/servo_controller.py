@@ -342,13 +342,20 @@ class ServoController:
             self._cleanup_after_error(selected)
             raise
 
-    def hold_position(self, ids: Iterable[int] | None = None, *, time_ms: int = 0):
-        """停下本实例的电机输出，读取实际位置并转入位置保持；失败时停止卸力。"""
+    def hold_position(self, ids: Iterable[int] | None = None, *, time_ms: int = 0,
+                      allow_self_lock: bool = False):
+        """停止输出并位置保持；可选择在读数超限时保留装载、依靠机构自锁。
+
+        自锁回退不发送位置目标，不卸力；读取/通信失败仍停止卸力。
+        返回读数表示已进入位置保持；预览或自锁回退返回 None。
+        """
         selected = self.selected_ids(ids)
         integer(time_ms, "time_ms", 0, 30000)
         if self.bus.dry_run:
             print(f"[预览] 停止夹紧转动，读取 ID {selected} 的实际位置并切换位置保持；"
                   "离线无法读取实际位置，不生成虚构的保持目标。")
+            if allow_self_lock:
+                print("[预览] 若读数超出软件限位，则保留电机零输出和上力状态，依靠蜗杆自锁，不发送位置目标。")
             return None
         try:
             # 先归零所有正在运行的电机输出，不先卸力，避免读数期间继续夹紧。
@@ -359,9 +366,20 @@ class ServoController:
             positions = {}
             for servo_id in selected:
                 position, = struct.unpack("<h", self.bus.read(servo_id, Command.POS_READ, 2))
+                positions[servo_id] = position
+            invalid = {servo_id: position for servo_id, position in positions.items()
+                       if not self.servos[servo_id].min_position <= position <= self.servos[servo_id].max_position}
+            if invalid and allow_self_lock:
+                # 全部电机已成功写入零输出，全部位置也已读取成功。
+                # 不调用 stop()/move()，避免卸力、转动或对负值做猜测性换算。
+                for servo_id in selected:
+                    self._active_motors.pop(servo_id, None)
+                print(f"蜗杆自锁保持：读数 {invalid} 超出软件限位；两只夹爪电机已归零输出，"
+                      "保持原上力状态，不发送位置目标、不卸力。保持依靠机械自锁，非位置闭环。", flush=True)
+                return None
+            for servo_id, position in positions.items():
                 cfg = self.servos[servo_id]
-                positions[servo_id] = integer(position, f"ID {servo_id} 保持位置",
-                                               cfg.min_position, cfg.max_position)
+                integer(position, f"ID {servo_id} 保持位置", cfg.min_position, cfg.max_position)
             self.move(positions, time_ms=time_ms)
             return positions
         except BaseException:

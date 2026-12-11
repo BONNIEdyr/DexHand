@@ -44,7 +44,7 @@ def motion_params(data, overrides):
 
 
 def close_until_enter(gripper):
-    """不使用定时或预设闭合目标；回车后停止输出并保持测得的位置。"""
+    """回车停止输出；有效读数用位置保持，超限读数用蜗杆自锁保持。"""
     controller, p = gripper.controller, gripper.params
     print(f"持续夹紧：duty 模式 {p.grip_duties()}", flush=True)
     controller.run_motor(p.grip_duties(), control="duty")
@@ -53,7 +53,7 @@ def close_until_enter(gripper):
     except BaseException:
         controller.stop(p.ids)
         raise
-    gripper.hold_position()
+    gripper.hold_position(allow_self_lock=True)
 
 
 def open_until_enter(gripper):

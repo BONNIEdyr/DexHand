@@ -10,6 +10,7 @@ from dexhand import task_common
 from dexhand.gripper import Gripper
 from dexhand.servo_controller import Command
 import task_universal_grasping as task
+import task_manipulation
 from test_tasks import RecordingBus, config, quiet, mode_writes
 
 
@@ -63,6 +64,59 @@ class UniversalGraspingTests(unittest.TestCase):
         self.assertEqual(targets, list(readings.items()))
         moving = [entry for entry in mode_writes(bus.packets) if entry[-1]]
         self.assertEqual([entry[-1] for entry in moving], list(params.grip_duties().values()))
+
+    def test_out_of_range_close_self_locks_without_unloading(self):
+        params, _ = task.motion_params(task_common.load_params(task.DEFAULT_PARAMS), {})
+        for invalid in (-184, 1001):
+            bus = RecordingBus()
+            bus.dry_run = False
+            readings = dict(zip(params.ids, (321, invalid)))
+            bus.read = lambda servo_id, command, count: struct.pack("<h", readings[servo_id])
+            checkpoint = []
+            def enter(*args):
+                checkpoint.append(len(bus.packets))
+            with self.subTest(reading=invalid), quiet(bus) as controller, \
+                    patch("task_universal_grasping.confirm", side_effect=enter), \
+                    redirect_stdout(io.StringIO()) as out:
+                task.close_until_enter(Gripper(controller, params, log=lambda _: None))
+                self.assertFalse(controller.has_running_motors)
+                after_enter = bus.packets[checkpoint[0]:]
+                self.assertEqual(mode_writes(after_enter),
+                                 [(servo_id, 1, 0, 0) for servo_id in params.ids])
+                self.assertTrue(all(p.command == Command.MODE_WRITE for p in after_enter))
+                self.assertIn("蜗杆自锁保持", out.getvalue())
+                count = len(bus.packets)
+            self.assertEqual(len(bus.packets), count)  # 退出时不追加卸力
+
+    def test_unreadable_close_still_stops_and_unloads(self):
+        params, _ = task.motion_params(task_common.load_params(task.DEFAULT_PARAMS), {})
+        bus = RecordingBus()
+        bus.dry_run = False
+        def read(*args):
+            raise TimeoutError("read failed")
+        bus.read = read
+        with quiet(bus) as controller, patch("task_universal_grasping.confirm"), \
+                self.assertRaises(TimeoutError):
+            task.close_until_enter(Gripper(controller, params, log=lambda _: None))
+        for servo_id in params.ids:
+            self.assertTrue(any(p.servo_id == servo_id and p.command == Command.LOAD_WRITE
+                                and p.parameters == b"\x00" for p in bus.packets[-6:]))
+
+    def test_both_full_flows_continue_after_self_lock_fallback(self):
+        for module, action in ((task, "run"), (task_manipulation, "knob")):
+            bus = RecordingBus()
+            bus.dry_run = False
+            bus.read = lambda servo_id, command, count: struct.pack("<h", -184)
+            data = task_common.load_params(module.DEFAULT_PARAMS)
+            with self.subTest(module=module.__name__), quiet(bus) as controller, \
+                    patch("task_universal_grasping.confirm"), \
+                    patch("task_manipulation.confirm"), \
+                    patch("dexhand.servo_controller.time.sleep"), \
+                    redirect_stdout(io.StringIO()) as out:
+                code = module.body(module.make_parser().parse_args([action]))(controller, data, {})
+                self.assertEqual(code, 0)
+                self.assertIn("蜗杆自锁保持", out.getvalue())
+                self.assertFalse(controller.has_running_motors)
 
     def test_manual_motion_interruption_stops_without_calibration(self):
         params, _ = task.motion_params(task_common.load_params(task.DEFAULT_PARAMS), {})

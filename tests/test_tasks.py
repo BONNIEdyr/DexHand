@@ -416,10 +416,15 @@ class CliTests(unittest.TestCase):
                      "--set", "second_close_position=[111,122]"]
         code, out, err = self.run_cli(task_manipulation.main, ["--dry-run", "knob", *overrides])
         self.assertEqual(code, 0, err)
-        self.assertIn("第二次张开：电机 duty 模式转动 0.25 秒", out)
-        self.assertIn("第二次闭合回退：电机 duty 模式转动 0.45 秒", out)
-        self.assertIn("闭合：电机 duty 模式转动 0.35 秒", out)
-        self.assertLess(out.index("闭合：位置模式到"), out.index("转到目标（"))
+        self.assertIn("第二次张开：持续电机", out)
+        self.assertIn("第二次闭合回退：持续电机", out)
+        self.assertNotIn("模式转动 0.25 秒", out)
+        self.assertNotIn("模式转动 0.45 秒", out)
+        self.assertIn("持续张开：", out)
+        self.assertIn("持续夹紧：", out)
+        self.assertNotIn("闭合：电机 duty 模式转动 0.35 秒", out)
+        self.assertLess(out.index("A 位置校准："), out.index("持续夹紧："))
+        self.assertLess(out.index("切换位置保持"), out.index("转到目标（"))
         self.assertLess(out.index("转回起始位置："), out.index("释放："))
         self.assertLess(out.index("释放："), out.index("第二次张开："))
         self.assertLess(out.index("第二次张开：位置模式到"), out.index("放开旋钮后转腕："))
@@ -437,9 +442,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual([position for servo_id, position in targets if servo_id == wrist_id],
                          [data["wrist"]["home_position"], data["knob"]["turn_position"],
                           data["wrist"]["home_position"], release_position])
-        self.assertEqual(targets[5:7], [(ids[0], 211), (ids[1], 222)])
-        self.assertEqual(len(targets), 14)  # 夹爪回零/首次开闭/二次开闭各两条，腕部四条
-        self.assertNotIn("夹紧：", out)
+        self.assertNotIn((ids[0], 211), targets)
+        self.assertNotIn((ids[1], 222), targets)
+        self.assertEqual(len(targets), 12)  # 离线不虚构首次闭合保持位置，腕部仍为四条
         for action, expected in (("open2", [(ids[0], 711), (ids[1], 722), (wrist_id, release_position)]),
                                  ("close2", [(ids[0], 111), (ids[1], 122)])):
             code, out, err = self.run_cli(task_manipulation.main, ["--dry-run", action, *overrides])
@@ -449,6 +454,53 @@ class CliTests(unittest.TestCase):
             targets = [(p.servo_id, struct.unpack("<HH", p.parameters)[0]) for p in packets
                        if p.command == Command.MOVE_TIME_WAIT_WRITE]
             self.assertEqual(targets, expected)
+
+    def test_knob_manual_second_moves_stop_before_positioning(self):
+        data = task_common.load_params(task_manipulation.DEFAULT_PARAMS)
+        _, params = task_manipulation.action_table(data, "knob", {})
+        for opening in (True, False):
+            bus = RecordingBus()
+            with quiet(bus) as controller:
+                def confirm_running(*args):
+                    self.assertTrue(controller.has_running_motors)
+                    self.assertFalse(any(p.command == Command.MOVE_TIME_WAIT_WRITE for p in bus.packets))
+                with patch("task_manipulation.confirm", side_effect=confirm_running), \
+                        patch.object(Gripper, "sleep") as sleep:
+                    task_manipulation.second_move_until_enter(
+                        Gripper(controller, params, log=lambda _: None), opening=opening)
+                self.assertFalse(controller.has_running_motors)
+                sleep.assert_called_once_with(params.settle_s)
+                target = params.second_open_position if opening else params.second_close_position
+                targets = [(p.servo_id, struct.unpack("<HH", p.parameters)[0])
+                           for p in bus.packets if p.command == Command.MOVE_TIME_WAIT_WRITE]
+                self.assertEqual(targets, list(zip(params.ids, target)))
+            for error in (KeyboardInterrupt, EOFError):
+                bus = RecordingBus()
+                with self.subTest(opening=opening, error=error), quiet(bus) as controller:
+                    with patch("task_manipulation.confirm", side_effect=error), self.assertRaises(error):
+                        task_manipulation.second_move_until_enter(
+                            Gripper(controller, params, log=lambda _: None), opening=opening)
+                    self.assertFalse(controller.has_running_motors)
+                    self.assertFalse(any(p.command == Command.MOVE_TIME_WAIT_WRITE for p in bus.packets))
+
+    def test_knob_manual_first_moves(self):
+        for action in ("knob-open", "knob-close"):
+            code, out, err = self.run_cli(task_manipulation.main, ["--dry-run", action])
+            self.assertEqual(code, 0, err)
+            packets = [decode_packet(bytes.fromhex(line[3:])) for line in out.splitlines()
+                       if line.startswith("TX ")]
+            self.assertFalse(any(p.servo_id == 3 for p in packets))
+            if action == "knob-open":
+                self.assertIn("A 位置校准", out)
+            else:
+                self.assertIn("实际位置", out)
+                self.assertFalse(any(p.command == Command.MOVE_TIME_WAIT_WRITE for p in packets))
+        for action in ("knob", "knob-close"):
+            code, out, err = self.run_cli(task_manipulation.main,
+                                        ["--dry-run", action, "--set", "grip_duty=0"])
+            self.assertEqual(code, 1)
+            self.assertIn("grip_duty", err)
+            self.assertNotIn("TX ", out)
 
     def test_knob_release_wrist_position_fallback_and_validation(self):
         data = task_common.load_params(task_manipulation.DEFAULT_PARAMS)

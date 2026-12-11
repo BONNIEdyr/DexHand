@@ -38,13 +38,14 @@ turn_position = 900           # 拧旋钮的绝对目标位置，非角度差值
 release_wrist_position = 581   # open2 放开旋钮后，3 号舵机转到此绝对位置，再执行 close2
 hold_s = 1.0
 [knob.gripper]
-open_time_s = 8            # 拧旋钮：夹爪张开电机运行时间（秒）
-open_position = 450
-close_time_s = 2           # 首次闭合电机运行时间；未配置 second_close_time_s 时也作为回退默认值
-close_position = 790         # 拧旋钮前首次闭合的绝对位置；可按 ids 顺序填 [左, 右]
+open_time_s = 8            # 保留定时参数；M2 首次张开改为 Enter 停止，不使用此时长
+open_position = 450        # M2 首次张开按 Enter 停止后的位置校准值
+close_time_s = 2           # 保留定时参数；M2 首次闭合改为 Enter 停止，不使用此时长
+close_position = 790       # 保留预设值；M2 首次闭合停止后保持实际读数，不移动到此值
+grip_duty = 300            # M2 持续夹紧占空比大小（1~1000），按 Enter 后切换实际位置保持
 # 拧旋钮结束后的独立释放张开和闭合回零；初值沿用原有开合设置，须分别实机标定。
 # 电机阶段共用 transport_control / transport_speed（闭合反向）。位置为绝对原始值。
-second_open_time_s = 5
-second_open_position = 450
-second_close_time_s = 11
-second_close_position = [725, 725]  # 夹爪回零目标，按 gripper.ids 顺序；与 wrist.home_position 分开
+second_open_time_s = 5      # 保留旧定时参数；M2 二次张开由 Enter 停止，不使用此时长
+second_open_position = 450  # 二次张开 Enter 停止后，用位置模式定位到此值
+second_close_time_s = 11    # 保留旧定时参数；M2 二次闭合由 Enter 停止，不使用此时长
+second_close_position = [725, 725]  # 二次闭合 Enter 停止后的位置模式目标，按 gripper.ids 顺序

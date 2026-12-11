@@ -137,9 +137,9 @@ class Gripper:
             self.log(f"夹紧：电机 duty 模式输出 {p.grip_duties()}，保持中")
             self.controller.run_motor(p.grip_duties(), control="duty")
 
-    def hold_position(self):
-        """停止持续夹紧，读取实际位置并改为位置保持，而非回到 close_position。"""
-        positions = self.controller.hold_position(self.params.ids)
+    def hold_position(self, *, allow_self_lock: bool = False):
+        """停止夹紧并保持实际位置；可选择读数超限时依靠机械自锁。"""
+        positions = self.controller.hold_position(self.params.ids, allow_self_lock=allow_self_lock)
         if positions is not None:
             self.log(f"位置保持：{positions}；保持上力，程序退出后仍保持。")
 

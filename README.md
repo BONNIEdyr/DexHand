@@ -229,9 +229,13 @@ py main.py --dry-run stop
 
 ### 参数说明
 
+M2 的 `knob-close` / 完整 `knob` 与通用抓取的 `close` / 完整 `run` 共用夹紧保持逻辑：Enter 后先将两只电机输出归零，再读取位置。读数均在各自软件限位内时，进入实际位置保持；任意一只超限（例如 `-184`）时，两只都不发送位置目标、不卸力，保留电机零输出和原上力状态，提示“蜗杆自锁保持”后继续流程。此时保持依靠机械自锁，不是舵机主动位置闭环，能否承载仍取决于机构自锁能力。不会对负值取模、截断或改成预设位置。读取/通信失败仍停止卸力并退出；Ctrl+C 仍执行急停卸力。其他任务的保持行为不变。
+
+M2 拧旋钮的四次开合均由 Enter 停止。首次张开回车后按 `[knob.gripper].open_position` 校准；放入旋钮并回车，持续以 `grip_duty` 夹紧，再回车停止并读取、保持实际位置，然后继续 3 号舵机原有运动流程。首次闭合不移动到 `close_position`；二次张开、闭合停止后则分别按 `second_open_position`、`second_close_position` 做位置定位。M2 的 `open_time_s`、`close_time_s`、`second_open_time_s`、`second_close_time_s` 不再决定运行时长，保留旧值用于参数兼容。可用 `py task_manipulation.py knob-open`、`py task_manipulation.py knob-close` 单独测试首次开合，均不转动 3 号舵机；加 `--dry-run` 可预览。`knob-close` 退出后保持实际位置。M1 仍使用原有流程。
+
 拧旋钮的 `[knob].release_wrist_position` 是第二次张开放开旋钮后，3 号舵机的独立绝对目标位置（0～1000）。例如 `[wrist].home_position = 400`、`[knob].release_wrist_position = 581`：拧旋钮前及转回起始位置使用 400，`open2` 放开后转到 581，随后确认并执行夹爪 `close2` 回零。单独执行 `open2` 也会先张开再转到该位置；省略新参数时沿用腕部 `home_position`。转腕动作时间仍使用 `[wrist].move_time_ms`。
 
-拧旋钮使用 `params/task_manipulation.toml` 的 `[knob.gripper]` 分别设置首次张开和结束后的第二次开合。3 号舵机转回 `[wrist].home_position` 后，回车确认放开旋钮，程序卸力并执行第二次张开（`second_open_time_s` → `second_open_position`）；确认夹爪已脱离旋钮，再回车执行第二次闭合回零（`second_close_time_s` → `second_close_position`）。最终位置由第二次闭合目标决定，不追加夹紧或 `home`。时间单位为秒，位置为绝对原始值，可填整数或按夹爪 `ids` 顺序填两个值。初值沿用已有开合设置，须实机标定；省略这些字段时，第二次张开沿用首次张开时间和位置，第二次闭合沿用首次闭合时间及夹爪 `home_position`。可用 `py task_manipulation.py --dry-run open2`、`py task_manipulation.py --dry-run close2` 单独预览，或加 `--set second_open_time_s=0.3` 等临时覆盖。捏夹子的流程仍使用自己的 `[clip.gripper]` 参数。
+拧旋钮使用 `params/task_manipulation.toml` 的 `[knob.gripper]` 配置第二次开合位置。3 号舵机转回 `[wrist].home_position` 后，回车确认放开旋钮，程序卸力并持续第二次张开；再次回车停转后，按 `second_open_position` 定位，再转腕到 `release_wrist_position`。确认夹爪已脱离旋钮并回车后，持续第二次闭合；再次回车停转后，按 `second_close_position` 定位。二次开合共用 `transport_control` / `transport_speed`（闭合取反），不追加持续夹紧或 `home`。位置为绝对原始值，可填整数或按夹爪 `ids` 顺序填两个值，须实机标定；省略二次位置字段时，二次张开沿用首次 `open_position`，二次闭合使用夹爪 `home_position`。可用 `py task_manipulation.py open2`、`py task_manipulation.py close2` 单独测试，或加 `--set second_close_position=[725,725]` 临时覆盖位置；加 `--dry-run` 离线预览。捏夹子的流程仍使用自己的 `[clip.gripper]` 参数。
 
 多物体抓取的两次张开和闭合分别调参：首次 `open` / `close` 使用所选 `[objects.Gxx]` 中的 `open_time_s` / `close_time_s`（电机运行秒数），G01～G12 均显式配置，可逐个物体独立调整。补齐的时间沿用原先生效的默认值，已有标定值保留；未指定 `--object` 时使用 `[gripper]`，旧参数文件中缺失的项仍继承 `[gripper]`。`run` 保持结束回车后卸力，执行第二次张开（电机运行 `second_open_time_s` 秒 → 位置模式到 `second_open_position`）；确认物体取出并回车后，执行第二次闭合回退（电机反向运行 `second_close_time_s` 秒 → 位置模式到 `second_close_position`）。最后不追加夹紧，不再调用 `home()` 覆盖目标。
 
